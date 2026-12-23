@@ -141,6 +141,11 @@ def test_sensor_list_unauthorized():
         ({"type": "Røg alarm", "status": "Røg"}, "SMARTHOME", True),
         ({"type": 27, "cond": "Trigger"}, "SMARTHOME", True),
         ({"type": "IR", "cond": ""}, "GATE-02", False),
+        # A camera's fault is not motion, but does not hide motion either.
+        ({"type": 27, "cond": "En panne", "cond_ok": "0"}, "SMARTHOME", False),
+        ({"type": 27, "cond": "En panne", "cond_ok": "0", "st": 0}, "SMARTHOME", False),
+        ({"type": 27, "cond": "En panne", "cond_ok": "0", "st": 1}, "SMARTHOME", True),
+        ({"type": "IR", "cond": "Open", "cond_ok": "0"}, "GATE-02", True),
         ({"type": 45, "st": "1"}, "SMARTHOME", True),
         ({"type": 37}, "SMARTHOME", False),
         ({"type": 99, "st": "1"}, "SMARTHOME", True),

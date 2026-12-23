@@ -433,8 +433,10 @@ def sensor_is_on(sensor: dict[str, Any] | None, version: str) -> bool | None:
         return any(k in status for k in ("SMOKE", "RØG", "ALARM", "FIRE"))
 
     if sensor_type in (TYPE_MOTION, TYPE_INFRARED):
-        # An infrared detector's cond is a fault text such as "En panne".
-        if sensor_type == TYPE_MOTION and cond.strip():
+        # On modern panels cond is a fault text such as "En panne" when cond_ok
+        # is "0". Legacy panels report motion in cond.
+        fault = version in MODERN_VERSIONS and flag_ok(sensor.get("cond_ok")) is False
+        if sensor_type == TYPE_MOTION and cond.strip() and not fault:
             return True
         if st_value is not None:
             return st_value > 0
