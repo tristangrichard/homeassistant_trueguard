@@ -225,6 +225,11 @@ device IDs (`RF:...`, `ZB:...`), IP addresses, account numbers, and the dates an
 times of arming and alarms. The diagnostics file hides your login, MAC address,
 and account number, but not the rest. Never post your password.
 
+## Release notes
+See [GitHub releases](https://github.com/tristangrichard/homeassistant_trueguard/releases)
+for what changed in each version, and [CHANGELOG.md](CHANGELOG.md) for 2.6.0 and
+earlier.
+
 ## License
 MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
@@ -232,125 +237,3 @@ MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
 ## HACS notes
 - Repository includes `hacs.json` and is compatible with custom repository installation in HACS and the Marketplace.
 - For release detection, keep `custom_components/trueguard/manifest.json` `version` aligned with git tags.
-
-## Release 2.0.1 highlights
-- Added UI setup flow (`config_flow` + config entry setup paths).
-- Added diagnostics for battery/tamper/signal.
-- Improved SMARTHOME state parsing and sensor type handling.
-- Added entity icons and better siren/door class mapping.
-- Added local `brand/` assets support for newer Home Assistant branding behavior.
-
-## Release 2.1.0 highlights
-- Consolidated per-sensor diagnostics into attributes on the main sensor entity (no extra battery/tamper/signal entities).
-- Updated config-entry platform setup so entities are correctly owned by the integration domain.
-- Improved sensor naming to use clean panel sensor names without `trueguard_` prefix.
-
-## Release 2.2.0 highlights
-- Refactored polling to use a shared coordinator refresh path for both alarm state and binary sensors.
-- Reduced duplicate panel requests by fan-out from one fetched payload (`state` + `sensors`) per refresh cycle.
-- Improved icon mapping resilience for siren, keypad, and remote entities using type code + type text + name matching.
-- Hardened sensor state parsing for known type codes (`2`, `4`, `11`, `27`, `37`, `45`, `46`) to reduce `None` state edge cases.
-
-## Release 2.2.1 highlights
-- Fixed alarm state updates after manual overrides by restoring `CoordinatorEntity` subscription in `alarm_control_panel` (`async_added_to_hass` now calls `super()`).
-- Reduced log noise by changing per-poll request/state lines in `egardiadevice` from info level to debug level.
-
-## Release 2.2.2 highlights
-- Fixed `brand/icon.png` and `brand/icon@2x.png` to have an opaque white background inside the rounded-rect logo instead of transparency, so the icon renders cleanly instead of looking washed out.
-- Resized icon assets to the `256x256` / `512x512` spec used by Home Assistant's brand icon system.
-
-## Release 2.2.3 highlights
-- Trimmed the empty transparent margin around the icon artwork and re-padded it to a consistent 10px (20px on the hDPI `icon@2x.png`) top/bottom margin, preserving aspect ratio, so the logo fills the icon frame properly.
-
-## Release 2.3.0 highlights
-- Pass `config_entry` explicitly to `TrueguardSensorCoordinator` instead of relying on Home Assistant's deprecated `ContextVar`-based auto-detection, ahead of that behavior being removed for core integrations in HA 2026.8 (custom integrations still get a deprecation warning today, but this avoids it).
-- Added a missing `custom_components/trueguard/depend/__init__.py`. Without it, `depend` was an implicit namespace package, which broke `from .depend import egardiadevice, egardiaserver` on some Home Assistant setups with `ImportError: cannot import name 'egardiadevice' from 'custom_components.trueguard.depend' (unknown location)`.
-
-## Release 2.3.1 highlights
-- Home Assistant 2026.9 compatibility: entities only attach to a device when they belong to a config entry (UI setup). YAML-configured entities no longer report `device_info`, which avoids the new "entity without config entry cannot attach a device" warning (this becomes an error in HA 2027.8).
-- Fixed a leftover debug string in the report-server status fallback (`UNKNOWN Tristan` → `UNKNOWN`).
-- Removed the unused `sensor.py` signal-strength platform. It was no longer loaded after 2.1.0 consolidated diagnostics into binary sensor attributes; `rssi` remains available as an attribute.
-
-## Release 2.3.2 highlights
-- Adjustable polling interval (`Configure` in the UI, or `scan_interval` in YAML). The default is now 5 seconds instead of a fixed 1 second, which cuts requests to the panel by 80%.
-- Fixed the report server never reaching the alarm entity with UI setup: the callback was looked up where only YAML setup stored the server.
-- Fixed report-server events updating the alarm entity from the server's own thread; they are now handed to Home Assistant's event loop.
-- Report codes without a mapping no longer clear the alarm state; they trigger an immediate refresh from the panel instead (useful because the UI setup has no report-code field).
-- The report server now releases its port on unload/reload, runs as a daemon thread, survives malformed frames, and no longer adds its own DEBUG log handler.
-- If the panel is unreachable when Home Assistant starts, setup is retried automatically (`ConfigEntryNotReady`) instead of failing permanently.
-- A rejected login (at setup or while polling) now starts Home Assistant's reauthentication flow, so you can enter new credentials without removing the integration.
-- The setup form now checks the credentials and panel version before creating the entry, and has English labels and error messages (`translations/en.json`).
-
-## Release 2.4.0 highlights
-- New async panel client (`api.py`) on Home Assistant's shared `aiohttp` session, replacing the blocking `requests`-based `depend/egardiadevice.py`. The alarm state and sensor list are read at the same time on each poll.
-- Network errors: reads are retried once; arm/disarm commands are never retried after a network error (the panel may already have acted). Both are retried once if the panel answers "Unauthorized", which some panels do now and then.
-- A failed arm/disarm command now shows an error in Home Assistant instead of only being logged.
-- New parsers (`parser.py`) with a tolerant reader for the panel's JavaScript-style answers, so commas, colons, or quotes in sensor names no longer break parsing. Answers without a declared charset are read as UTF-8, falling back to Latin-1.
-- Entities are only updated when something changed: the coordinator skips unchanged polls, and each sensor only writes its state when its own data or availability changed.
-- Startup reads the panel once instead of twice.
-- Tests: `python -m pytest tests` runs the parser tests, including real (anonymised) SMARTHOME answers.
-- Report server on/off and port can be changed under **Configure** (the integration restarts once).
-- New **Reconfigure** option to change host/IP, port, panel version, and login without removing the integration. The device and entity IDs stay the same.
-
-## Release 2.5.0 highlights
-- Panel status sensors from the panel's own status answer: battery, tamper, radio interference, 230 V power, GSM problem, and GSM signal.
-- Per-zone battery and tamper diagnostic sensors, and per-zone signal sensors (disabled by default). The attributes on the main sensors are unchanged.
-- New push receiver for SIA DC-09 and Contact ID reports, adapted from MRDonnii/trueguard-mz-home-assistant (MIT). The alarm can now show **triggered**, with cause, zone, and time attributes, and every report fires a `trueguard_report` event. Replaces the threaded `depend/egardiaserver.py`; the old Egardia frame format is still understood.
-- Optional account number for the receiver under **Configure**.
-- DHCP discovery of Climax panels (MAC prefix `00:1D:94`). A panel set up with an IP address is followed when its address changes; device and entity IDs stay the same.
-- Diagnostics download with credentials, MAC, and account redacted.
-
-## Release 2.6.0 highlights
-- YAML setup removed. An existing `trueguard:` block is imported into a config entry once, and a Repairs notice asks you to remove it. If the import fails (for example a wrong password), a Repairs notice says why.
-- The YAML-only `report_server_codes` mapping and the old Egardia `[ACCOUNT STATUS]` report format are gone; use the SIA / Contact ID push receiver.
-- All remaining Egardia code names removed (`TrueguardAlarm`, `TrueguardZoneSensor`, `TrueguardCoordinator`). Entity and device IDs are unchanged.
-- `manifest.json` now lists this repository as the documentation and issue tracker, with @tristangrichard as code owner. Removed the outdated `requirements.txt`.
-
-## Release 2.7.0 highlights
-- Partial arm 2 and 3 (`Deltilkobling 2` / `3`, and firmware variants such as `Deltilkoblet` or `Fuldtilkoblet`) now show as armed home instead of an unknown state. The alarm entity has a `panel_mode` attribute with the panel's own mode text.
-- A mode the integration does not recognise keeps the last known state and logs one warning with the mode text, so it can be added.
-- Zones added, removed, or renamed on the panel reload the integration automatically (after the change is seen on two polls in a row).
-- `hacs.json` declares Home Assistant 2024.12.0 as the minimum version.
-
-## Release 2.7.1 highlights
-- Reauthentication and Reconfigure no longer use a Home Assistant call that logs an error on this integration and is marked as breaking in 2026.12.
-- The alarm shows **triggered**, **arming**, or **pending** from polling alone when the panel's mode text says so (for example `Alarm`, `Udløst`, `Tilkobler`, `Udgang`, `Indgang`). Before, these texts kept the last state.
-- A command the panel refuses now shows an error in Home Assistant with the panel's own reason, for example arming with an open door names the zone.
-- A reported alarm and its cause survive a restart or reload.
-- A zone renamed on the panel updates its entities without reloading the integration. Added or removed zones still reload.
-- The report receiver no longer accepts reports from any address when the panel's hostname cannot be resolved.
-- Keypads and remotes no longer get an always-off sensor; their battery, tamper, and signal sensors stay. Existing always-off sensors are removed, so update any automation or dashboard that uses them.
-- Zone entities' internal unique IDs now include the panel, so two panels cannot collide. Existing entries are migrated and entity IDs stay the same. Going back to an older version would create duplicate zone entities.
-- The device keeps the name given to the integration instead of being overwritten with "Trueguard".
-- Tests against a real Home Assistant in `tests_ha` (`python -m pytest tests_ha`, needs `pytest-homeassistant-custom-component`).
-
-## Release 2.7.2 highlights
-- No change in how the integration behaves.
-- The project is now under the MIT License, with `THIRD_PARTY_NOTICES` listing the small parts that remain from other projects.
-- `manifest.json` declares the `security_safety.alarm_systems` category for the Marketplace.
-- Install steps for the Marketplace, HACS, and manual installation in the README.
-- CI runs HACS validation, hassfest, and the tests.
-
-## Release 2.8.0 highlights
-- Alarms show without the push receiver: the integration reads the panel's report list once a minute, and at once when the alarm mode, a zone, or a panel fault changes. New rows are handled like pushed reports and fire `trueguard_report` events with `format: LIST`.
-- Panel tamper (Contact ID 137) no longer shows the alarm as triggered; it only fires the event.
-- New **Reporting** sensor: on when the panel could not deliver its newest report to TrueConnect, a monitoring centre, or Home Assistant.
-- New **fault** sensor per zone, from the panel's zone condition ("Tilstand").
-- Report list reads are retried once after a network error, and diagnostics show the newest handled report.
-
-## Release 2.9.0 highlights
-- **Arm night** and **arm custom bypass** on SMARTHOME panels: partial arm 2 and 3 (`Deltilkobling 2` / `3`). They now show as **armed night** and **armed custom bypass** instead of armed home; update automations that check for `armed_home` in those modes.
-- **Bypass switch** per zone, like the panel's Bypass button. Disabled by default; enable it for the zones you want to bypass from Home Assistant.
-- **Faults** sensor with the panel's own list of active faults.
-- A reported alarm shows as triggered for the panel's siren time (the alarm's new `siren_time` attribute) instead of up to an hour.
-- Zone sensors no longer have an `rssi` attribute, and their raw panel values are not kept in the history. A changing signal wrote a new history row on almost every poll. Use the zone's signal sensor instead.
-- The panel's "session expired" answer is retried once instead of a command looking accepted, and its "wrong password" answer now asks you to sign in again.
-
-## Release 2.10.0 highlights
-- SMARTHOME panels with French firmware: the modes `Arrêt`, `Marche partielle` and `Marche totale` now show as disarmed, armed home and armed away when polling. Before, they were not recognised and the alarm kept its last known state.
-
-## Release 2.10.1 highlights
-- French SMARTHOME panels: alarms in the panel's report list now show as **triggered**. The panel translates the event column (`Déclenchement` / `Rétablissement`), so they were ignored.
-- French SMARTHOME panels: an open door (`DC Ouvert`) no longer shows as closed.
-- French SMARTHOME panels: the **Reporting** sensor turns on for a failed report (`Echec`), and skips reports that were only logged on the panel (`Reçue (Pas de Transmission)`).
-- Infrared motion detectors (panel type 9) are now motion sensors, on panels in every language.
