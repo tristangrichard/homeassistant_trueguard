@@ -1,6 +1,10 @@
 # Trueguard Home Assistant Integration
 
-Custom integration for connecting Trueguard (Climax-based) alarm panels to Home Assistant.
+Custom integration for connecting Climax-based alarm panels, such as Trueguard, to Home Assistant.
+Other brands sell the same panels under their own name, see
+[Supported panels](#supported-panels). If something does not work on yours,
+[tell us what the panel answers](#reporting-a-problem-or-a-new-panel).
+
 It started as a fork of Home Assistant's Egardia integration and has since been
 rewritten; the small parts that remain are listed in
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
@@ -164,8 +168,62 @@ Assistant shows a notice under **Settings -> Repairs** asking you to remove the
 block. `report_server_codes` is no longer used: the push receiver understands
 the panel's SIA / Contact ID reports by itself.
 
-## Supported panel versions
-`WV-1716`, `GATE-01`, `GATE-02`, `GATE-03`, `SMARTHOME`
+## Supported panels
+Choose the panel version during setup:
+
+| Version | Panels | Status |
+| --- | --- | --- |
+| `SMARTHOME` | Trueguard, and other Climax panels with the same web interface | In use on a Danish Trueguard panel and a French Climax-based panel |
+| `WV-1716`, `GATE-01`, `GATE-02`, `GATE-03` | Egardia / Woonveilig | Based on Home Assistant's Egardia integration, not tested by us |
+
+- Some `GATE-02` panels run the `GATE-03` software. If the alarm state does not
+  update with `GATE-02`, try `GATE-03`.
+- Other Climax-based panels may work if they have the same local web interface.
+  Try `SMARTHOME` first, and please report how it goes.
+- The panel answers in its own language. Danish, English, and the French texts
+  reported so far are known; others need to be added.
+
+## Reporting a problem or a new panel
+Reports from other panels and languages are very welcome: French support came
+from one. [Open an issue](https://github.com/tristangrichard/homeassistant_trueguard/issues)
+with as much of this as you can:
+
+1. **Versions:** the integration, Home Assistant, the panel version you chose,
+   and the panel's brand, model, and language.
+2. **What is wrong:** what Home Assistant shows, and what the panel shows.
+3. **Log lines** from `custom_components.trueguard`. A mode the integration
+   does not know is logged once as "reports a mode that is not recognised".
+4. **Diagnostics:** `Settings -> Devices & Services -> Trueguard -> ⋮ ->
+   Download diagnostics`. This has the alarm mode and all sensors.
+5. **The panel's own answers**, if the setup fails or something is missing.
+   Open these in a browser and sign in with the panel's login:
+
+   | Address | Shows |
+   | --- | --- |
+   | `http://PANEL-IP/action/panelCondGet` | Alarm mode and panel status |
+   | `http://PANEL-IP/action/deviceListGet` | Sensors (`sensorListGet` on `WV-1716` and `GATE-01`) |
+   | `http://PANEL-IP/action/panelFaultGet` | Active faults |
+
+   For the report list, sign in to the panel's own page, open the browser
+   console (F12), and run this. It only reads the list:
+
+   ```js
+   fetch('/action/reportEventListGet', {method: 'POST', body: new URLSearchParams({max_count: '50'})}).then(r => r.text()).then(console.log)
+   ```
+
+Most useful are the exact texts, in the panel's language, for:
+
+- each alarm mode: disarmed, fully armed, and every partial arm
+- a door that is open, and the same door closed
+- a motion detector while it sees motion
+- the `new_event`, `cid_event`, `message`, and `status` values in the report list
+
+There is no need to set off an alarm for this.
+
+**Issues are public, so remove private details first:** zone and user names,
+device IDs (`RF:...`, `ZB:...`), IP addresses, account numbers, and the dates and
+times of arming and alarms. The diagnostics file hides your login, MAC address,
+and account number, but not the rest. Never post your password.
 
 ## License
 MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
