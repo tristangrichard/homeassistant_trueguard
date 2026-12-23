@@ -21,7 +21,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache_with_extra_data,
 )
 
-from custom_components.trueguard import DATA_COORDINATOR, DOMAIN
+from custom_components.trueguard import DATA_COORDINATOR, DOMAIN, zone_unique_id
 from custom_components.trueguard.receiver import PushReport
 
 FIXTURES = Path(__file__).parents[1] / "tests" / "fixtures"
@@ -428,6 +428,39 @@ async def test_report_list_alarm_triggers(hass, aioclient_mock):
     answer(aioclient_mock, "Frakoblet", sensors=OPENED)
     await coordinator.async_refresh()
     assert hass.states.get(ALARM).state == "disarmed"
+
+
+async def test_french_panel(hass, aioclient_mock):
+    """Doors, motion and report list alarms on a French panel (issue 25)."""
+    sensors = (FIXTURES / "smarthome_fr_devicelistget.txt").read_text(encoding="utf-8")
+    answer(aioclient_mock, "Marche totale", sensors=sensors)
+    entry = await setup(hass)
+    assert hass.states.get(ALARM).state == "armed_away"
+    for sensor_id, state, device_class in (
+        ("RF:00000001", "on", "door"),
+        ("RF:00000002", "off", "door"),
+        ("RF:00000003", "off", "motion"),
+    ):
+        entity_id = entity_id_of(hass, "binary_sensor", zone_unique_id(KEY, sensor_id))
+        assert hass.states.get(entity_id).state == state
+        assert hass.states.get(entity_id).attributes["device_class"] == device_class
+
+    coordinator = coordinator_of(hass, entry)
+    coordinator._reports_read_at = None  # the report list is due
+    answer(
+        aioclient_mock,
+        "Marche totale",
+        sensors=sensors,
+        reports=report_list(
+            report_row(11, "130", 1, "Déclenchement", "Intrusion", "Reçue"),
+            report_row(10, "602", zone=0),
+        ),
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(ALARM)
+    assert state.state == "triggered"
+    assert state.attributes["alarm_zone_name"] == "Door 1"
 
 
 async def test_report_list_rows_at_startup_are_not_handled(hass, aioclient_mock):
