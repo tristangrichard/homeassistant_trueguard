@@ -347,6 +347,10 @@ def _rows(*statuses):
         (("Ingen forbindelse",), True),
         (("Done",), False),
         (("Failed",), True),
+        (("Reçue", "Echec"), False),
+        (("Echec", "Reçue"), True),
+        (("Reçue (Pas de Transmission)", "Echec"), True),
+        (("Reçue (Pas de Transmission)", "Reçue"), False),
     ],
 )
 def test_report_delivery(statuses, failed):
@@ -356,6 +360,7 @@ def test_report_delivery(statuses, failed):
 def test_report_delivery_unknown():
     assert P.report_delivery([]) is None
     assert P.report_delivery(_rows("", "Venter")) is None
+    assert P.report_delivery(_rows("Reçue (Pas de Transmission)")) is None
     delivery = P.report_delivery(P.parse_report_list(REPORT_LIST))
     assert delivery == {
         "failed": True,
