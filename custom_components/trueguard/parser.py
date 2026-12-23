@@ -492,8 +492,11 @@ def parse_report_list(text: str) -> list[dict[str, Any]]:
 
 # Report list statuses that mean the report is still being sent.
 _PENDING_STATUS_WORDS = ("vent", "pending", "wait")
-# ... and that mean it could not be delivered, for example "Fejlede".
-_FAILED_STATUS_WORDS = ("fejl", "fail", "error", "ingen forbindelse")
+# ... that mean the panel only logged it and sent it nowhere, for example the
+# French "Reçue (Pas de Transmission)". It says nothing about delivery.
+_NOT_SENT_STATUS_WORDS = ("pas de transmission",)
+# ... and that mean it could not be delivered, for example "Fejlede" or "Echec".
+_FAILED_STATUS_WORDS = ("fejl", "fail", "error", "ingen forbindelse", "echec", "échec")
 
 
 def report_delivery(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -505,7 +508,9 @@ def report_delivery(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
     for report in reports:
         status = report["status"].strip()
         text = status.casefold()
-        if not text or any(word in text for word in _PENDING_STATUS_WORDS):
+        if not text or any(
+            word in text for word in _PENDING_STATUS_WORDS + _NOT_SENT_STATUS_WORDS
+        ):
             continue
         return {
             "failed": any(word in text for word in _FAILED_STATUS_WORDS),
