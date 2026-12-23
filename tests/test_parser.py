@@ -411,3 +411,48 @@ def test_fault_list():
 )
 def test_zone_bypassed(temp_bypass, bypassed):
     assert P.zone_bypassed({"temp_bypass": temp_bypass}) is bypassed
+
+
+# --- French SMARTHOME panel (issue 25, anonymised) -------------------------------
+
+def test_french_sensor_list():
+    text = (FIXTURES / "smarthome_fr_devicelistget.txt").read_text(encoding="utf-8")
+    sensors = P.parse_sensor_list(text, "SMARTHOME")
+    # These rows have no numeric "st", so doors are read from the status text.
+    assert not any("st" in sensor for sensor in sensors.values())
+    assert {s["name"]: P.sensor_is_on(s, "SMARTHOME") for s in sensors.values()} == {
+        "Door 1": True,
+        "Door 2": False,
+        "Motion 1": False,
+        "Camera 1": False,
+        "Keypad 1": False,
+        "Siren 1": False,
+        "Remote 1": False,
+        "Remote 2": False,
+    }
+    assert [s["name"] for s in sensors.values() if not P.has_open_state(s)] == [
+        "Keypad 1",
+        "Remote 1",
+        "Remote 2",
+    ]
+    assert [P.signal_level(s["rssi"]) for s in sensors.values()] == [
+        9, 3, 9, 9, 9, None, 5, 7,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("new_event", "qualifier"), [("Déclenchement", "1"), ("Rétablissement", "3")]
+)
+def test_french_report_qualifiers(new_event, qualifier):
+    rows = P.parse_report_list(
+        '{"rptrows": [{"uid": 1, "area": 1, "zone_user": 1, "cid_event": "130", '
+        f'"new_event": "{new_event}", "message": "Intrusion", "status": "Reçue"}}]}}'
+    )
+    assert rows[0]["qualifier"] == qualifier
+
+
+def test_infrared_detector_with_numeric_state():
+    assert P.sensor_is_on({"type": 9, "st": 1}, "SMARTHOME") is True
+    assert P.sensor_is_on({"type": 9, "st": 0}, "SMARTHOME") is False
+    # A fault is not motion.
+    assert P.sensor_is_on({"type": 9, "cond": "En panne"}, "SMARTHOME") is False

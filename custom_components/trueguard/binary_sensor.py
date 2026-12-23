@@ -28,6 +28,7 @@ TYPE_TEXT_TO_DEVICE_CLASS = {
 
 TYPE_CODE_TO_DEVICE_CLASS = {
     4: BinarySensorDeviceClass.DOOR,
+    9: BinarySensorDeviceClass.MOTION,
     11: BinarySensorDeviceClass.SMOKE,
     27: BinarySensorDeviceClass.MOTION,
 }

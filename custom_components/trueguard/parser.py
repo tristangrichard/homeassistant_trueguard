@@ -108,6 +108,7 @@ ARM_CUSTOM_BYPASS_MODE = {DEVICE_SMART_HOME: 4}
 # Sensor type codes.
 TYPE_REMOTE = 2
 TYPE_DOOR = 4
+TYPE_INFRARED = 9  # motion detector without a camera
 TYPE_SMOKE = 11
 TYPE_MOTION = 27
 TYPE_KEYPAD = 37
@@ -418,9 +419,9 @@ def sensor_is_on(sensor: dict[str, Any] | None, version: str) -> bool | None:
     sensor_type = sensor_type_code(sensor)
 
     if sensor_type == TYPE_DOOR:
-        if status in ("DOOR OPEN", "LÅS OP", "OPEN") or st_value == 3:
+        if status in ("DOOR OPEN", "LÅS OP", "OPEN", "DC OUVERT") or st_value == 3:
             return True
-        if status in ("DOOR CLOSE", "LÅS", "CLOSED") or st_value == 2:
+        if status in ("DOOR CLOSE", "LÅS", "CLOSED", "DC FERMÉ") or st_value == 2:
             return False
         if st_value is not None:
             return st_value > 0
@@ -431,8 +432,9 @@ def sensor_is_on(sensor: dict[str, Any] | None, version: str) -> bool | None:
             return st_value > 0
         return any(k in status for k in ("SMOKE", "RØG", "ALARM", "FIRE"))
 
-    if sensor_type == TYPE_MOTION:
-        if cond.strip():
+    if sensor_type in (TYPE_MOTION, TYPE_INFRARED):
+        # An infrared detector's cond is a fault text such as "En panne".
+        if sensor_type == TYPE_MOTION and cond.strip():
             return True
         if st_value is not None:
             return st_value > 0
@@ -452,7 +454,14 @@ def sensor_is_on(sensor: dict[str, Any] | None, version: str) -> bool | None:
 # --- reportEventListGet ---------------------------------------------------------
 
 # The report list's "new_event" column to a Contact ID qualifier.
-_REPORT_QUALIFIERS = {"trigger": "1", "ok": "3", "restore": "3"}
+_REPORT_QUALIFIERS = {
+    "trigger": "1",
+    "ok": "3",
+    "restore": "3",
+    # French firmware.
+    "déclenchement": "1",
+    "rétablissement": "3",
+}
 
 
 def parse_report_list(text: str) -> list[dict[str, Any]]:

@@ -1,0 +1,11 @@
+{
+  "senrows": [
+{"area": 1, "zone": 1, "type": 4, "type_f": "Détecteur d'ouverture", "name": "Door 1", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Fort, 9", "status": "DC Ouvert", "id": "RF:00000001", "su": 1},
+{"area": 2, "zone": 9, "type": 4, "type_f": "Détecteur d'ouverture", "name": "Door 2", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Faible, 3", "status": "DC Fermé", "id": "RF:00000002", "su": 1},
+{"area": 1, "zone": 3, "type": 9, "type_f": "Détecteur infrarouge", "name": "Motion 1", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Fort, 9", "status": "", "id": "RF:00000003", "su": 1},
+{"area": 1, "zone": 2, "type": 27, "type_f": "IR Camera", "name": "Camera 1", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Fort, 9", "status": "", "id": "ZB:0000000000000001", "su": 1},
+{"area": 1, "zone": 5, "type": 37, "type_f": "Clavier", "name": "Keypad 1", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Fort, 9", "status": "", "id": "RF:00000004", "su": 0},
+{"area": 1, "zone": 6, "type": 46, "type_f": "Sirène", "name": "Siren 1", "cond": "En panne", "cond_ok": "0", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "N/A", "status": "", "id": "RF:00000005", "su": 1},
+{"area": 1, "zone": 7, "type": 2, "type_f": "Télécommande", "name": "Remote 1", "cond": "", "cond_ok": "1", "battery": "", "battery_ok": "1", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Bon, 5", "status": "", "id": "RF:00000006", "su": 0},
+{"area": 1, "zone": 8, "type": 2, "type_f": "Télécommande", "name": "Remote 2", "cond": "", "cond_ok": "1", "battery": "Batterie basse", "battery_ok": "0", "tamper": "", "tamper_ok": "1", "bypass": "Non", "rssi": "Fort, 7", "status": "", "id": "RF:00000007", "su": 0}]
+}
