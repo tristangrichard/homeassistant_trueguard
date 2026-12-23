@@ -41,7 +41,7 @@ _ADM_CID = re.compile(
     r"\|\s*(?P<q>[136])(?P<code>\d{3})\s+(?P<group>[0-9A-F]{2})\s+(?P<zone>[0-9A-F]{3})",
     re.IGNORECASE,
 )
-# SIA-DCS content: "#1234|Nri1/BA015" or "Nri1BA015" (event code + zone).
+# SIA-DCS content: "#1234|Nri1/BA015" or "Nri1BA015" (area, event code + zone).
 _SIA_DCS = re.compile(r"(?P<code>[A-Z]{2})(?P<zone>\d{1,4})?(?:[\^/|]|$)")
 # Raw Contact ID over IP: "[1234 18 1130 01 015 C]" with or without spaces.
 _RAW_CID = re.compile(
@@ -85,6 +85,8 @@ class PushReport:
     sia_code: str = ""
     sequence: str = ""
     raw: str = ""
+    # The panel's id of the reporting device; only known in the report list.
+    device_id: str = ""
 
     @property
     def cid(self) -> str:
@@ -189,6 +191,7 @@ def parse_frame(raw: bytes) -> PushReport | None:
             )
         if kind == "SIA-DCS":
             body = content.split("|", 1)[-1]
+            area = re.match(r"N?ri(\d+)", body)
             body = re.sub(r"^N(?:ri\d+)?/?", "", body)
             if sia := _SIA_DCS.search(body):
                 qualifier, code = SIA_TO_CID.get(sia.group("code"), ("", ""))
@@ -196,6 +199,7 @@ def parse_frame(raw: bytes) -> PushReport | None:
                     **base,
                     qualifier=qualifier,
                     code=code,
+                    group=_int(area.group(1)) if area else None,
                     zone=_int(sia.group("zone")),
                     sia_code=sia.group("code"),
                 )

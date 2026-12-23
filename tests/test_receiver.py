@@ -53,6 +53,12 @@ def test_sia_dcs_frame_maps_to_contact_id():
     assert (report.sia_code, report.cid, report.zone) == ("FA", "1110", 20)
 
 
+def test_sia_dcs_frame_has_the_area():
+    report = R.parse_frame(dc09('"SIA-DCS"0003L0#1234[#1234|Nri2/OP001]'))
+    assert (report.group, report.cid, report.zone) == (2, "1401", 1)
+    assert R.parse_frame(dc09('"SIA-DCS"0003L0#1234[#1234|NFA020]')).group is None
+
+
 def test_null_heartbeat():
     assert R.parse_frame(dc09('"NULL"0004L0#1234[]')).format == "NULL"
 

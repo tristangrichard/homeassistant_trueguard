@@ -1,7 +1,7 @@
 """Data coordinator for Trueguard sensors."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import timedelta
 import logging
 from time import monotonic
@@ -13,9 +13,9 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import TrueguardClient, TrueguardError, UnauthorizedError, VersionError
-from .parser import report_delivery, siren_seconds
+from .parser import TYPE_REMOTE, report_delivery, sensor_type_code, siren_seconds
 from .receiver import PushReport
-from .reports import code_text
+from .reports import USER_CODES, code_text
 
 # Fired on the event bus for every report the panel pushes, and for every new
 # row in its report list.
@@ -36,6 +36,9 @@ AREA_INTERVAL = 3600
 # A pushed report shows up in the report list too; within this many seconds,
 # that row is not handled a second time.
 PUSH_MATCH = 600
+# Some panels push the same report twice, a few milliseconds apart; within this
+# many seconds, an identical one is ignored.
+PUSH_REPEAT = 2
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,11 +78,13 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Active faults (panelFaultGet), read with the report list; None until
         # the panel has answered.
         self._faults: list[dict[str, Any]] | None = None
-        # Siren time in seconds from area 1's settings, read every AREA_INTERVAL.
-        self._siren_seconds: int | None = None
+        # Siren time in seconds from each area's settings, read every AREA_INTERVAL.
+        self._siren_seconds: dict[int, int | None] = {}
         self._area_read_at: float | None = None
-        # (monotonic time, (qualifier, code, zone)) of recent pushed reports.
-        self._recent_pushes: list[tuple[float, tuple]] = []
+        # (monotonic time, report) of recent pushed reports.
+        self._recent_pushes: list[tuple[float, PushReport]] = []
+        # When each report was last pushed, to ignore immediate repeats.
+        self._pushed_at: dict[tuple, float] = {}
         super().__init__(
             hass,
             _LOGGER,
@@ -104,17 +109,47 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Newest report list row handled, for diagnostics."""
         return self._last_report_uid
 
-    def zone_name(self, zone: int | None) -> str | None:
-        """Name of the sensor in a zone number, if known."""
-        if zone is None:
+    def _device(self, report: PushReport) -> dict[str, Any] | None:
+        """The panel's device a report is about, if known."""
+        sensors = (self.data or {}).get("sensors", {})
+        if report.device_id and report.device_id in sensors:
+            return sensors[report.device_id]
+        if report.zone is None or report.code in USER_CODES:
             return None
-        for sensor in (self.data or {}).get("sensors", {}).values():
-            try:
-                if int(sensor.get("zone")) == zone:
-                    return sensor.get("name")
-            except (TypeError, ValueError):
-                continue
-        return None
+        in_zone = [
+            sensor
+            for sensor in sensors.values()
+            if str(sensor.get("zone")) == str(report.zone)
+        ]
+        for sensor in in_zone:
+            if str(sensor.get("area")) == str(report.group):
+                return sensor
+        return in_zone[0] if in_zone else None
+
+    def changed_by(self, report: PushReport) -> str | None:
+        """Who armed or disarmed: a remote's name or "User 1", if known.
+
+        The panel's user names are not used: it only gives them together with
+        the users' PIN codes.
+        """
+        if (device := self._device(report)) is not None:
+            if report.device_id or sensor_type_code(device) == TYPE_REMOTE:
+                return device.get("name")
+            return None
+        if report.code not in USER_CODES or not report.zone:
+            return None
+        if (
+            report.format != REPORT_LIST
+            and report.code in ("441", "456")
+            and any(
+                str(sensor.get("zone")) == str(report.zone)
+                and sensor_type_code(sensor) == TYPE_REMOTE
+                for sensor in (self.data or {}).get("sensors", {}).values()
+            )
+        ):
+            # A pushed partial arm does not tell a user from a remote.
+            return None
+        return f"User {report.zone}"
 
     @callback
     def async_add_report_listener(
@@ -132,17 +167,42 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @callback
     def async_handle_report(self, report: PushReport) -> None:
         """Handle a report pushed by the panel (runs on the event loop)."""
+        if self._is_repeat(report):
+            _LOGGER.debug("Ignored a repeated Trueguard report %s", report)
+            return
         if report.cid:
-            self._recent_pushes.append((monotonic(), _report_key(report)))
+            self._recent_pushes.append((monotonic(), report))
         self._async_dispatch_report(report)
         if report.format != "NULL":
             # Read the panel at once so sensors and the mode catch up.
             self.hass.async_create_task(self.async_request_refresh())
 
+    def _is_repeat(self, report: PushReport) -> bool:
+        """Return True if the same report was pushed a moment ago."""
+        if not report.cid and not report.sia_code:
+            return False
+        now = monotonic()
+        self._pushed_at = {
+            key: when for key, when in self._pushed_at.items() if now - when < PUSH_REPEAT
+        }
+        key = (
+            report.format,
+            report.account,
+            report.cid,
+            report.sia_code,
+            report.group,
+            report.zone,
+        )
+        if key in self._pushed_at:
+            return True
+        self._pushed_at[key] = now
+        return False
+
     @callback
     def _async_dispatch_report(self, report: PushReport) -> None:
         """Fire the report event and tell the listeners."""
-        zone_name = self.zone_name(report.zone)
+        device = self._device(report)
+        zone_name = device.get("name") if device else None
         _LOGGER.debug("Trueguard report %s (zone %s %s)", report, report.zone, zone_name)
         self.hass.bus.async_fire(
             EVENT_TRUEGUARD_REPORT,
@@ -180,27 +240,27 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Failed to refresh Trueguard panel data: {err}") from err
         self._check_zones(data)
         await self._async_check_report_list(data)
-        await self._async_check_area()
+        await self._async_check_area(data["states"])
         if self._report_delivery is not None:
             data["report_delivery"] = self._report_delivery
         if self._faults is not None:
             data["faults"] = self._faults
-        if self._siren_seconds is not None:
-            data["siren_seconds"] = self._siren_seconds
+        data["siren_seconds"] = dict(self._siren_seconds)
         return data
 
-    async def _async_check_area(self) -> None:
-        """Read the siren time from area 1's settings every AREA_INTERVAL."""
+    async def _async_check_area(self, areas: Iterable[int]) -> None:
+        """Read the siren time from each area's settings every AREA_INTERVAL."""
         now = monotonic()
         if self._area_read_at is not None and now - self._area_read_at < AREA_INTERVAL:
             return
         self._area_read_at = now
-        try:
-            area = await self._client.async_get_area(1)
-        except TrueguardError as err:
-            _LOGGER.debug("Could not read the Trueguard area settings: %s", err)
-            return
-        self._siren_seconds = siren_seconds(area)
+        for area in areas:
+            try:
+                settings = await self._client.async_get_area(area)
+            except TrueguardError as err:
+                _LOGGER.debug("Could not read Trueguard area %s: %s", area, err)
+                continue
+            self._siren_seconds[area] = siren_seconds(settings)
 
     async def _async_read_faults(self) -> None:
         """Read the panel's active faults; kept as they were if that fails."""
@@ -256,6 +316,7 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 group=row["area"],
                 zone=row["zone"],
                 raw=row["message"],
+                device_id=row["device_id"],
             )
             if not self._take_recent_push(report):
                 self._async_dispatch_report(report)
@@ -264,23 +325,24 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return True, once, if this report was pushed a short while ago."""
         cutoff = monotonic() - PUSH_MATCH
         self._recent_pushes = [
-            (when, key) for when, key in self._recent_pushes if when >= cutoff
+            (when, pushed) for when, pushed in self._recent_pushes if when >= cutoff
         ]
-        key = _report_key(report)
         for index, (_, pushed) in enumerate(self._recent_pushes):
-            if pushed == key:
+            if _same_report(pushed, report):
                 del self._recent_pushes[index]
                 return True
         return False
 
     def _check_zones(self, data: dict[str, Any]) -> None:
-        """Reload when zones were added or removed on the panel.
+        """Reload when zones or area 2 were added or removed on the panel.
 
-        Entities are created for the zones present at startup, so a changed
-        zone list needs a reload. The change must be seen on two polls in a
+        Entities are created for the zones and areas present at startup, so a
+        change needs a reload. The change must be seen on two polls in a
         row. Entities follow a renamed zone by themselves.
         """
-        zones = set(data.get("sensors", {}))
+        zones = set(data.get("sensors", {})) | {
+            f"area {area}" for area in data["states"]
+        }
         if self._zones is None:
             self._zones = zones
             return
@@ -303,9 +365,14 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
 
-def _report_key(report: PushReport) -> tuple:
-    """What identifies the same report pushed and in the report list."""
-    return (report.qualifier, report.code, report.zone)
+def _same_report(pushed: PushReport, listed: PushReport) -> bool:
+    """Whether a pushed report and a report list row are the same report.
+
+    The areas only tell them apart when both name one (0 is the whole panel).
+    """
+    if (pushed.cid, pushed.zone) != (listed.cid, listed.zone):
+        return False
+    return not pushed.group or not listed.group or pushed.group == listed.group
 
 
 # Panel status flags whose change means the panel may have reported something.

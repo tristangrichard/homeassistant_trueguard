@@ -44,6 +44,7 @@ async def async_get_config_entry_diagnostics(
         },
         "panel": {
             "state": data.get("state"),
+            "area_states": data.get("states"),
             "status": data.get("panel"),
             "sensors": data.get("sensors"),
         },

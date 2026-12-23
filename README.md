@@ -14,6 +14,12 @@ rewritten; the small parts that remain are listed in
   panels arm night and arm custom bypass. Partial arm 1, 2, and 3
   (`Deltilkobling 1` / `2` / `3`) show as **armed home**, **armed night**, and
   **armed custom bypass**.
+- A second alarm control panel, **area 2**, on SMARTHOME panels with at least one
+  device in area 2.
+- The alarm's `changed_by` attribute shows who armed or disarmed when the panel
+  reports it: a remote's name, or the user's number, such as `User 1`. User
+  names are not read, because the panel only gives them together with the
+  users' PIN codes. It is empty when the panel does not report who did it.
 - Binary sensors for door, motion, smoke and related device types.
 - Per-sensor health/diagnostic values as attributes on the main sensor entity,
   such as `battery_ok` and `tamper_ok`. They are not kept in Home Assistant's
@@ -104,7 +110,8 @@ The integration also reads the panel's report list (**Rapport hændelser**,
 the Contact ID events the panel reports), so alarms show up without push
 reports. It is read once a minute, and at once whenever the alarm mode, a
 zone, or a panel fault changes (not on signal strength changes). Each new row is handled like a pushed report (see below), except
-arm and disarm rows: the polled mode already shows those. Rows already in the
+arm and disarm rows, which only set `changed_by`: the polled mode already
+shows the rest. Rows already in the
 list when Home Assistant starts are not handled, so an alarm that happened
 while Home Assistant was off does not show. A panel without a report list is
 asked again once a minute and otherwise works as before.
@@ -145,11 +152,15 @@ How reports affect the alarm entity:
   never show triggered.
 - **Arm/disarm reports** update the alarm at once.
 - Every report also makes the integration read the panel straight away.
+- A report only affects the alarm of its own area.
+- The same report pushed twice within 2 seconds is handled once.
 
 Every report, pushed or read from the report list, fires a `trueguard_report`
 event with `format` (`LIST` for the report list), `account`, `cid`,
 `qualifier`, `code`, `description`, `sia_code`, `group`, `zone`, and
-`zone_name`. A report that was pushed is not fired again when it shows up in
+`zone_name`. In arm and disarm reports by a user (codes 401, 407, 441, and
+456), `zone` is the user's number, so `zone_name` is empty unless the panel
+names the device. A report that was pushed is not fired again when it shows up in
 the list. For example:
 
 ```yaml

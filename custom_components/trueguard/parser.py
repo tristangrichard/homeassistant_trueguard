@@ -313,12 +313,33 @@ def parse_panel_status(text: str, version: str) -> tuple[str, dict[str, Any]]:
             raise PanelParseError(f"No {key} in panel state answer")
         raw = match.group(1)
 
+    return _mode(raw, version), panel
+
+
+def _mode(raw: Any, version: str) -> str:
+    """Map a mode text from the panel to an alarm mode."""
     status = str(raw).strip().upper()
     if version == "GATE-03":
-        status = map_mode(GATE03_STATES_MAPPING, status)
-    elif version == DEVICE_SMART_HOME:
-        status = map_mode(SMARTHOME_STATES_MAPPING, status)
-    return status, panel
+        return map_mode(GATE03_STATES_MAPPING, status)
+    if version == DEVICE_SMART_HOME:
+        return map_mode(SMARTHOME_STATES_MAPPING, status)
+    return status
+
+
+def second_area_mode(
+    panel: dict[str, Any], sensors: dict[Any, dict[str, Any]], version: str
+) -> str | None:
+    """Return area 2's alarm mode, or None when area 2 is not in use.
+
+    Panels report mode_a2 even when only area 1 is used, so a device in area 2
+    is what shows that it is. Only SMARTHOME panels are known to take commands
+    for area 2.
+    """
+    if version != DEVICE_SMART_HOME or panel.get("mode_a2") is None:
+        return None
+    if not any(_as_int(sensor.get("area")) == 2 for sensor in sensors.values()):
+        return None
+    return _mode(panel["mode_a2"], version)
 
 
 def flag_ok(value: Any) -> bool | None:
@@ -469,8 +490,8 @@ _REPORT_QUALIFIERS = {
 def parse_report_list(text: str) -> list[dict[str, Any]]:
     """Return the panel's report list (Contact ID events), newest first.
 
-    Each row is {"uid", "qualifier", "code", "area", "zone", "message",
-    "time", "status"}. The uid grows with every report, so it shows which rows
+    Each row is {"uid", "qualifier", "code", "area", "zone", "device_id",
+    "message", "time", "status"}. "zone" is the panel's "Zone / user" column. The uid grows with every report, so it shows which rows
     are new; the time comes from the panel clock and can be wrong.
     """
     if is_unauthorized(text):
@@ -492,6 +513,7 @@ def parse_report_list(text: str) -> list[dict[str, Any]]:
                 "code": code.zfill(3) if code.isdigit() else code,
                 "area": _as_int(row.get("area")),
                 "zone": _as_int(row.get("zone_user")),
+                "device_id": str(row.get("device_id") or "").strip(),
                 "message": str(row.get("message") or "").strip(),
                 "time": str(row.get("time") or ""),
                 "status": str(row.get("status") or ""),

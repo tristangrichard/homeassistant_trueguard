@@ -61,6 +61,9 @@ _BURGLARY_RANGE = range(130, 140)
 
 _ARM_AWAY_CODES = {"400", "401", "403", "407", "408", "409"}
 _ARM_HOME_CODES = {"441", "456"}
+# Arm/disarm codes whose zone field holds a user number instead of a zone.
+# 400 is not one of them: there it is the remote control's zone.
+USER_CODES = {"401", "407", "441", "456"}
 
 
 @dataclass(frozen=True, slots=True)
