@@ -287,3 +287,6 @@ MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
 - A reported alarm shows as triggered for the panel's siren time (the alarm's new `siren_time` attribute) instead of up to an hour.
 - Zone sensors no longer have an `rssi` attribute, and their raw panel values are not kept in the history. A changing signal wrote a new history row on almost every poll. Use the zone's signal sensor instead.
 - The panel's "session expired" answer is retried once instead of a command looking accepted, and its "wrong password" answer now asks you to sign in again.
+
+## Release 2.10.0 highlights
+- SMARTHOME panels with French firmware: the modes `Arrêt`, `Marche partielle` and `Marche totale` now show as disarmed, armed home and armed away when polling. Before, they were not recognised and the alarm kept its last known state.
