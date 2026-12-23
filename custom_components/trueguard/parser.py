@@ -51,6 +51,10 @@ SMARTHOME_STATES_MAPPING = {
     "DELTILKOBLING 2": "NIGHT",
     "DELTILKOBLING 3": "CUSTOM",
     "FULDSIKRING": "ARM",
+    # French firmware.
+    "ARRÊT": "DISARM",
+    "MARCHE PARTIELLE": "HOME",
+    "MARCHE TOTALE": "ARM",
 }
 # Fallbacks by prefix for mode texts that vary between firmware versions,
 # for example "Deltilkoblet 2" or "Fuldtilkoblet".
