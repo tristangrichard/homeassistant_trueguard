@@ -44,4 +44,10 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest-homeassistant-custom-component
+      # pip ignores the versions Home Assistant pins for its own integrations,
+      # and the test plugin does not work with every newer habluetooth.
+      - name: Use the habluetooth version Home Assistant pins
+        run: |
+          constraints=$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__path__[0]) / "package_constraints.txt")')
+          pip install -c "$constraints" habluetooth
       - run: python -m pytest tests_ha
