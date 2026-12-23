@@ -290,3 +290,9 @@ MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
 
 ## Release 2.10.0 highlights
 - SMARTHOME panels with French firmware: the modes `Arrêt`, `Marche partielle` and `Marche totale` now show as disarmed, armed home and armed away when polling. Before, they were not recognised and the alarm kept its last known state.
+
+## Release 2.10.1 highlights
+- French SMARTHOME panels: alarms in the panel's report list now show as **triggered**. The panel translates the event column (`Déclenchement` / `Rétablissement`), so they were ignored.
+- French SMARTHOME panels: an open door (`DC Ouvert`) no longer shows as closed.
+- French SMARTHOME panels: the **Reporting** sensor turns on for a failed report (`Echec`), and skips reports that were only logged on the panel (`Reçue (Pas de Transmission)`).
+- Infrared motion detectors (panel type 9) are now motion sensors, on panels in every language.
