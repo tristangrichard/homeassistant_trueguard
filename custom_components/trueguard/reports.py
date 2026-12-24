@@ -39,8 +39,10 @@ CODE_TEXT: dict[str, str] = {
     "380": "Sensor fault",
     "383": "Sensor tamper",
     "384": "Sensor low battery",
+    # Climax panels use 400 for a remote control and 407 for the keypad.
+    "400": "Arm/disarm by remote",
     "401": "Arm/disarm by user",
-    "407": "Arm/disarm by remote",
+    "407": "Arm/disarm by keypad",
     "441": "Partial arm",
     "456": "Partial arm",
     "570": "Zone bypass",

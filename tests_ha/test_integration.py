@@ -1041,6 +1041,19 @@ async def test_changed_by_pushed(hass, aioclient_mock, code, zone, who, zone_nam
     assert events[0].data["zone_name"] == zone_name
 
 
+@pytest.mark.parametrize(
+    ("code", "zone", "description"),
+    [("400", 7, "Arm/disarm by remote"), ("407", 1, "Arm/disarm by keypad")],
+)
+async def test_arming_descriptions(hass, aioclient_mock, code, zone, description):
+    answer(aioclient_mock, "Arrêt", TWO_AREAS)
+    entry = await setup(hass)
+    events = async_capture_events(hass, "trueguard_report")
+    coordinator_of(hass, entry).async_handle_report(push("1", code, zone))
+    await hass.async_block_till_done()
+    assert events[0].data["description"] == description
+
+
 async def test_changed_by_from_the_report_list(hass, aioclient_mock):
     answer(aioclient_mock, "Marche totale", TWO_AREAS)
     entry = await setup(hass)
