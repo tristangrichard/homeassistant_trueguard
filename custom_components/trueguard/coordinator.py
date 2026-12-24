@@ -36,6 +36,9 @@ AREA_INTERVAL = 3600
 # A pushed report shows up in the report list too; within this many seconds,
 # that row is not handled a second time.
 PUSH_MATCH = 600
+# The other way round: a poll can read the row just before the push arrives. The
+# push is then not handled a second time if it comes within this many seconds.
+LIST_MATCH = 30
 # Some panels push the same report twice, a few milliseconds apart; within this
 # many seconds, an identical one is ignored.
 PUSH_REPEAT = 2
@@ -83,6 +86,8 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._area_read_at: float | None = None
         # (monotonic time, report) of recent pushed reports.
         self._recent_pushes: list[tuple[float, PushReport]] = []
+        # The same for report list rows that were handled before their push.
+        self._recent_rows: list[tuple[float, PushReport]] = []
         # When each report was last pushed, to ignore immediate repeats.
         self._pushed_at: dict[tuple, float] = {}
         super().__init__(
@@ -168,9 +173,12 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._is_repeat(report):
             _LOGGER.debug("Ignored a repeated Trueguard report %s", report)
             return
-        if report.cid:
-            self._recent_pushes.append((monotonic(), report))
-        self._async_dispatch_report(report)
+        if report.cid and _take_match(self._recent_rows, report, LIST_MATCH):
+            _LOGGER.debug("Already read from the report list: %s", report)
+        else:
+            if report.cid:
+                self._recent_pushes.append((monotonic(), report))
+            self._async_dispatch_report(report)
         if report.format != "NULL":
             # Read the panel at once so sensors and the mode catch up.
             self.hass.async_create_task(self.async_request_refresh())
@@ -306,6 +314,10 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         new = [row for row in reports if row["uid"] > self._last_report_uid]
         self._last_report_uid = newest
+        # Without the push receiver nothing else drops the old ones.
+        self._recent_rows = [
+            (when, row) for when, row in self._recent_rows if now - when <= LIST_MATCH
+        ]
         for row in reversed(new):
             report = PushReport(
                 format=REPORT_LIST,
@@ -316,20 +328,9 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raw=row["message"],
                 device_id=row["device_id"],
             )
-            if not self._take_recent_push(report):
+            if not _take_match(self._recent_pushes, report, PUSH_MATCH):
+                self._recent_rows.append((monotonic(), report))
                 self._async_dispatch_report(report)
-
-    def _take_recent_push(self, report: PushReport) -> bool:
-        """Return True, once, if this report was pushed a short while ago."""
-        cutoff = monotonic() - PUSH_MATCH
-        self._recent_pushes = [
-            (when, pushed) for when, pushed in self._recent_pushes if when >= cutoff
-        ]
-        for index, (_, pushed) in enumerate(self._recent_pushes):
-            if _same_report(pushed, report):
-                del self._recent_pushes[index]
-                return True
-        return False
 
     def _check_zones(self, data: dict[str, Any]) -> None:
         """Reload when zones or area 2 were added or removed on the panel.
@@ -363,14 +364,30 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
 
-def _same_report(pushed: PushReport, listed: PushReport) -> bool:
+def _take_match(
+    recent: list[tuple[float, PushReport]], report: PushReport, seconds: float
+) -> bool:
+    """Return True, once, if this report is among those of the last seconds.
+
+    Older ones are dropped from the list.
+    """
+    cutoff = monotonic() - seconds
+    recent[:] = [(when, other) for when, other in recent if when >= cutoff]
+    for index, (_, other) in enumerate(recent):
+        if _same_report(other, report):
+            del recent[index]
+            return True
+    return False
+
+
+def _same_report(one: PushReport, other: PushReport) -> bool:
     """Whether a pushed report and a report list row are the same report.
 
     The areas only tell them apart when both name one (0 is the whole panel).
     """
-    if (pushed.cid, pushed.zone) != (listed.cid, listed.zone):
+    if (one.cid, one.zone) != (other.cid, other.zone):
         return False
-    return not pushed.group or not listed.group or pushed.group == listed.group
+    return not one.group or not other.group or one.group == other.group
 
 
 # Panel status flags whose change means the panel may have reported something.

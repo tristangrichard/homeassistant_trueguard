@@ -131,6 +131,11 @@ report straight to Home Assistant.
    ```
 
    where `1234` is the account number. Save, then press **Test**.
+3. The panel only reports arming and disarming where that is turned on. For the
+   keypad, tick **Til/frakoblings rapport** for the user under **Bruger kode**.
+   For a remote, tick **Regel rapport** in the remote's own settings. Set
+   **Hændelser** for the Home Assistant row to **Alle hændelser**. Other rows,
+   such as a monitoring centre's, may then get these reports too.
 
 Never change a row that is already in use (for example the TrueConnect row or
 a monitoring centre): that would stop their alarms. `/SIA` and `/CID` also
@@ -162,8 +167,8 @@ event with `format` (`LIST` for the report list), `account`, `cid`,
 456), `zone` is the user's number, so `zone_name` is empty unless the panel
 names the device. A pushed partial arm (441 and 456) can also come from a
 remote: if there is a remote in the zone with that number, it is taken to be
-the remote. A report that was pushed is not fired again when it shows up in
-the list. For example:
+the remote. A report that is both pushed and in the list is fired once, from
+whichever arrives first, so do not limit an automation to one `format`. For example:
 
 ```yaml
 trigger:

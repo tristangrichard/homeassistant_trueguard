@@ -1134,6 +1134,58 @@ async def test_changed_by_is_cleared_by_home_assistant(hass, aioclient_mock):
     assert (hass.states.get(ALARM).state, changed_by(hass)) == ("armed_night", None)
 
 
+async def test_push_after_its_report_list_row_is_ignored(hass, aioclient_mock):
+    """A poll can read the row before the push arrives; that is one report."""
+    answer(aioclient_mock, "Deltilkobling 1")
+    entry = await setup(hass)
+    coordinator = coordinator_of(hass, entry)
+    events = async_capture_events(hass, "trueguard_report")
+    clock = "custom_components.trueguard.coordinator.monotonic"
+
+    row = report_row(11, "407", 1, message="Tastatur frakobling")
+    row = row.replace("RF:00e5ec10", "")
+    answer(aioclient_mock, "Frakoblet", reports=report_list(row))
+    with patch(clock, return_value=5000):
+        await coordinator.async_refresh()
+    assert (hass.states.get(ALARM).state, changed_by(hass)) == ("disarmed", "User 1")
+
+    def send(when, report):
+        with patch(clock, return_value=when):
+            coordinator.async_handle_report(report)
+
+    with patch.object(coordinator, "async_request_refresh", AsyncMock()):
+        send(5000.5, push("1", "407", 1))  # the row that was just read
+        send(5000.52, push("1", "407", 1))  # and the panel's repeat of it
+        await hass.async_block_till_done()
+        assert [e.data["format"] for e in events] == ["LIST"]
+        assert changed_by(hass) == "User 1"
+        send(5010, push("1", "407", 1))  # a row only matches one push
+        await hass.async_block_till_done()
+    assert [e.data["format"] for e in events] == ["LIST", "ADM-CID"]
+
+
+async def test_late_push_is_not_matched_to_an_old_row(hass, aioclient_mock):
+    """An alarm long after the same row was read is a new alarm."""
+    answer(aioclient_mock, "Fuldsikring")
+    entry = await setup(hass)
+    coordinator = coordinator_of(hass, entry)
+    events = async_capture_events(hass, "trueguard_report")
+    clock = "custom_components.trueguard.coordinator.monotonic"
+    answer(aioclient_mock, "Fuldsikring", reports=report_list(report_row(11, "130")))
+    # Past REPORT_INTERVAL, so the list is read although the mode is the same.
+    later = coordinator._reports_read_at + 100
+    with patch(clock, return_value=later):
+        await coordinator.async_refresh()
+    assert [e.data["format"] for e in events] == ["LIST"]
+    with (
+        patch.object(coordinator, "async_request_refresh", AsyncMock()),
+        patch(clock, return_value=later + 31),
+    ):
+        coordinator.async_handle_report(push("1", "130", 4))
+        await hass.async_block_till_done()
+    assert [e.data["format"] for e in events] == ["LIST", "ADM-CID"]
+
+
 async def test_repeated_pushes_are_ignored(hass, aioclient_mock):
     answer(aioclient_mock, "Fuldsikring")
     entry = await setup(hass)
