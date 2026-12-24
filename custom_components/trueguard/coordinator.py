@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import TrueguardClient, TrueguardError, UnauthorizedError, VersionError
 from .parser import TYPE_REMOTE, report_delivery, sensor_type_code, siren_seconds
 from .receiver import PushReport
-from .reports import USER_CODES, code_text
+from .reports import PARTIAL_ARM_CODES, USER_CODES, code_text
 
 # Fired on the event bus for every report the panel pushes, and for every new
 # row in its report list.
@@ -114,13 +114,22 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sensors = (self.data or {}).get("sensors", {})
         if report.device_id and report.device_id in sensors:
             return sensors[report.device_id]
-        if report.zone is None or report.code in USER_CODES:
+        if report.zone is None:
             return None
         in_zone = [
             sensor
             for sensor in sensors.values()
             if str(sensor.get("zone")) == str(report.zone)
         ]
+        if report.code in USER_CODES:
+            if report.format == REPORT_LIST or report.code not in PARTIAL_ARM_CODES:
+                return None
+            # A pushed partial arm does not tell a user from a remote. A remote
+            # in the zone with that number is far more likely than a user with
+            # the same number. The report list names the device instead.
+            in_zone = [
+                sensor for sensor in in_zone if sensor_type_code(sensor) == TYPE_REMOTE
+            ]
         for sensor in in_zone:
             if str(sensor.get("area")) == str(report.group):
                 return sensor
@@ -137,17 +146,6 @@ class TrueguardCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return device.get("name")
             return None
         if report.code not in USER_CODES or not report.zone:
-            return None
-        if (
-            report.format != REPORT_LIST
-            and report.code in ("441", "456")
-            and any(
-                str(sensor.get("zone")) == str(report.zone)
-                and sensor_type_code(sensor) == TYPE_REMOTE
-                for sensor in (self.data or {}).get("sensors", {}).values()
-            )
-        ):
-            # A pushed partial arm does not tell a user from a remote.
             return None
         return f"User {report.zone}"
 

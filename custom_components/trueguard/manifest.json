@@ -20,5 +20,5 @@
   "loggers": [
     "custom_components.trueguard"
   ],
-  "version": "2.11.0b1"
+  "version": "2.11.0b2"
 }

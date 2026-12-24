@@ -160,7 +160,9 @@ event with `format` (`LIST` for the report list), `account`, `cid`,
 `qualifier`, `code`, `description`, `sia_code`, `group`, `zone`, and
 `zone_name`. In arm and disarm reports by a user (codes 401, 407, 441, and
 456), `zone` is the user's number, so `zone_name` is empty unless the panel
-names the device. A report that was pushed is not fired again when it shows up in
+names the device. A pushed partial arm (441 and 456) can also come from a
+remote: if there is a remote in the zone with that number, it is taken to be
+the remote. A report that was pushed is not fired again when it shows up in
 the list. For example:
 
 ```yaml

@@ -1022,7 +1022,10 @@ async def test_reports_for_an_area_without_entity(hass, aioclient_mock):
         ("401", 2, "User 2", None),
         ("401", 0, None, None),
         ("456", 1, "User 1", None),
-        ("456", 7, None, None),  # user 7, or the remote in zone 7
+        ("456", 7, "Remote 1", "Remote 1"),  # the remote in zone 7
+        ("441", 7, "Remote 1", "Remote 1"),
+        ("456", 9, "User 9", None),  # zone 9 is a door, so a user
+        ("407", 7, "User 7", None),  # the keypad, never the remote
     ],
 )
 async def test_changed_by_pushed(hass, aioclient_mock, code, zone, who, zone_name):
@@ -1047,6 +1050,30 @@ async def test_changed_by_from_the_report_list(hass, aioclient_mock):
     await coordinator_of(hass, entry).async_refresh()
     assert hass.states.get(ALARM).state == "disarmed"
     assert changed_by(hass) == "Remote 1"
+
+
+async def test_partial_arm_from_a_remote(hass, aioclient_mock):
+    """The panel sends 456 with the remote's zone (issue 33)."""
+    answer(aioclient_mock, "Arrêt", TWO_AREAS)
+    entry = await setup(hass)
+    answer(aioclient_mock, "Marche partielle", TWO_AREAS)
+    coordinator_of(hass, entry).async_handle_report(push("3", "456", 7))
+    await hass.async_block_till_done()
+    assert (hass.states.get(ALARM).state, changed_by(hass)) == ("armed_home", "Remote 1")
+
+
+@pytest.mark.parametrize(
+    ("device_id", "who"), [("RF:00000006", "Remote 1"), ("", "User 7")]
+)
+async def test_partial_arm_from_the_report_list(hass, aioclient_mock, device_id, who):
+    """The list names the device, so a row without one is a user."""
+    answer(aioclient_mock, "Arrêt", TWO_AREAS)
+    entry = await setup(hass)
+    row = report_row(11, "456", 7, "Rétablissement", "Marche partielle", "Reçue")
+    row = row.replace("RF:00e5ec10", device_id)
+    answer(aioclient_mock, "Marche partielle", TWO_AREAS, reports=report_list(row))
+    await coordinator_of(hass, entry).async_refresh()
+    assert changed_by(hass) == who
 
 
 async def test_changed_by_keeps_a_partial_arm(hass, aioclient_mock):

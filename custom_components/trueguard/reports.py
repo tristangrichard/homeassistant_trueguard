@@ -64,6 +64,8 @@ _ARM_HOME_CODES = {"441", "456"}
 # Arm/disarm codes whose zone field holds a user number instead of a zone.
 # 400 is not one of them: there it is the remote control's zone.
 USER_CODES = {"401", "407", "441", "456"}
+# Those of them that a remote control sends too, then with the remote's zone.
+PARTIAL_ARM_CODES = _ARM_HOME_CODES
 
 
 @dataclass(frozen=True, slots=True)
