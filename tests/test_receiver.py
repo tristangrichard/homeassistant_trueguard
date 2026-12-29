@@ -104,6 +104,100 @@ def test_receiver_accepts_panel_and_acks():
     assert [r.cid for r in got] == ["1130"]
 
 
+def receive(*chunks):
+    """Send chunks one by one on one connection; return zones and the answer."""
+
+    async def run():
+        got = []
+        receiver = R.ReportReceiver(0, {"127.0.0.1", "::1"}, "1234", got.append)
+        await receiver.async_start()
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", receiver.bound_port)
+            for chunk in chunks:
+                writer.write(chunk)
+                await writer.drain()
+                await asyncio.sleep(0.05)
+            writer.write_eof()
+            answer = await asyncio.wait_for(reader.read(), 2)
+            writer.close()
+        finally:
+            await receiver.async_stop()
+        return [r.zone for r in got], answer
+
+    return asyncio.run(run())
+
+
+ONE = '"ADM-CID"0001L0#1234[#1234|1130 01 015]'
+TWO = '"ADM-CID"0002L0#1234[#1234|1130 01 016]'
+
+
+@pytest.mark.parametrize("crc_bytes", [False, True])
+def test_receiver_splits_joined_frames(crc_bytes):
+    zones, answer = receive(dc09(ONE, crc_bytes) + dc09(TWO, crc_bytes))
+    assert zones == [15, 16]
+    assert answer.count(b'"ACK"') == 2
+
+
+@pytest.mark.parametrize("crc_bytes", [False, True])
+def test_every_split_of_two_frames(crc_bytes):
+    one, two = dc09(ONE, crc_bytes), dc09(TWO, crc_bytes)
+    stream = one + two
+    for cut in range(1, len(stream)):
+        buffer, zones = b"", []
+        for chunk in (stream[:cut], stream[cut:]):
+            buffer += chunk
+            while True:
+                frame, buffer = R.take_frame(buffer)
+                if frame is None:
+                    break
+                zones.append(R.parse_frame(frame).zone)
+        # A CR that comes after its frame was taken may be left over.
+        assert (zones, buffer.strip(b"\r")) == ([15, 16], b""), cut
+
+
+def test_receiver_joins_a_split_frame():
+    frame = dc09(ONE)
+    zones, answer = receive(frame[:25], frame[25:])
+    assert zones == [15]
+    assert answer.count(b'"ACK"') == 1
+
+
+def test_receiver_answers_a_frame_without_cr():
+    zones, answer = receive(dc09(ONE)[:-1], b"\r", dc09(TWO))
+    assert zones == [15, 16]
+    assert answer.count(b'"ACK"') == 2
+
+
+def test_receiver_keeps_the_frame_after_a_bad_one():
+    zones, answer = receive(dc09(ONE).replace(b"015", b"017") + dc09(TWO))
+    assert zones == [16]
+    assert answer.count(b'"ACK"') == 1
+
+
+def test_receiver_joins_split_raw_contact_id():
+    zones, answer = receive(b"[1234 18 1130 01 0", b"15 C]")
+    assert (zones, answer) == ([15], R.ACK)
+
+
+def test_receiver_ignores_garbage():
+    assert receive(b"GET / HTTP/1.1\r\n\r\n") == ([], b"")
+    assert receive(b"x" * 3000) == ([], b"")
+
+
+def test_raw_crc_bytes_can_have_any_value():
+    """A CRC byte can be a line feed, CR, space, quote, or hex digit."""
+    first, last = set(), set()
+    for number in range(10000):
+        message = f'"ADM-CID"{number:04d}L0#1234[#1234|1130 01 015]'
+        crc = bytes.fromhex(R.crc16(message.encode()))
+        first.add(crc[0])
+        last.add(crc[1])
+        frame, rest = R.take_frame(dc09(message, crc_bytes=True))
+        report = R.parse_frame(frame)
+        assert (report.zone, report.crc_format, rest) == (15, "bin", b""), crc
+    assert {0x0A, 0x0D, 0x22} <= first | last
+
+
 def test_receiver_without_allowed_hosts_accepts_nothing():
     async def run():
         got = []

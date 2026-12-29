@@ -243,6 +243,12 @@ def test_signal_level(value, expected):
         ("SMARTHOME", "Marche partielle", "HOME"),
         ("SMARTHOME", "Marche totale", "ARM"),
         ("SMARTHOME", "Noget nyt", "UNKNOWN"),
+        ("SMARTHOME", "Marche partielle 2", "NIGHT"),
+        ("SMARTHOME", "Marche partielle 3", "CUSTOM"),
+        ("SMARTHOME", "Home Arm 1", "HOME"),
+        ("SMARTHOME", "Home Arm 2", "NIGHT"),
+        ("SMARTHOME", "Home Arm 3", "CUSTOM"),
+        ("GATE-03", "Home Arm 2", "HOME"),
         ("GATE-03", "Home Arm 4", "HOME"),
     ],
 )

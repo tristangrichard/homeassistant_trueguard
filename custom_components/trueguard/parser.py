@@ -51,9 +51,15 @@ SMARTHOME_STATES_MAPPING = {
     "DELTILKOBLING 2": "NIGHT",
     "DELTILKOBLING 3": "CUSTOM",
     "FULDSIKRING": "ARM",
-    # French firmware.
+    # English firmware; partial arm 1 and other texts are in MODE_PREFIXES.
+    "HOME ARM 2": "NIGHT",
+    "HOME ARM 3": "CUSTOM",
+    # French firmware. The numbered texts have not been seen on a panel yet.
     "ARRÊT": "DISARM",
     "MARCHE PARTIELLE": "HOME",
+    "MARCHE PARTIELLE 1": "HOME",
+    "MARCHE PARTIELLE 2": "NIGHT",
+    "MARCHE PARTIELLE 3": "CUSTOM",
     "MARCHE TOTALE": "ARM",
 }
 # Fallbacks by prefix for mode texts that vary between firmware versions,
