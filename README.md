@@ -58,23 +58,21 @@ rewritten; the small parts that remain are listed in
 ## Installation
 [![Open your Home Assistant instance and open this repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tristangrichard&repository=homeassistant_trueguard&category=integration)
 
-Trueguard is not in the HACS / Marketplace catalog yet, so it is added as a
-custom repository. The button above opens it in HACS or the Marketplace.
+Trueguard is in the HACS / Marketplace catalog, so there is no need to add it
+as a custom repository. The button above opens it in HACS or the Marketplace.
 
 ### Home Assistant 2026.11 or newer: Marketplace
 HACS is built into Home Assistant as **Settings -> Marketplace**.
 
-1. Use the button above. Adding a custom repository needs a GitHub connection.
+1. Use the button above, or search for **Trueguard** in the Marketplace.
 2. Download **Trueguard** and restart Home Assistant.
 
 If you already installed Trueguard with HACS, there is nothing to do: it moves
 to the Marketplace when you upgrade and keeps getting updates.
 
 ### Home Assistant 2026.10 or older: HACS
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/tristangrichard/homeassistant_trueguard` with the type
-   **Integration**.
-3. Download **Trueguard** and restart Home Assistant.
+1. Use the button above, or search for **Trueguard** in HACS.
+2. Download **Trueguard** and restart Home Assistant.
 
 ### Manual
 Copy `custom_components/trueguard` to `/config/custom_components/` and restart
@@ -253,5 +251,5 @@ MIT, see [LICENSE](LICENSE). Parts from other projects are listed in
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 ## HACS notes
-- Repository includes `hacs.json` and is compatible with custom repository installation in HACS and the Marketplace.
+- Repository includes `hacs.json` and is in the default HACS / Marketplace catalog.
 - For release detection, keep `custom_components/trueguard/manifest.json` `version` aligned with git tags.
