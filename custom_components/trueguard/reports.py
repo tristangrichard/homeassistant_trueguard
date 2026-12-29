@@ -39,8 +39,10 @@ CODE_TEXT: dict[str, str] = {
     "380": "Sensor fault",
     "383": "Sensor tamper",
     "384": "Sensor low battery",
+    # Climax panels use 400 for a remote control and 407 for the keypad.
+    "400": "Arm/disarm by remote",
     "401": "Arm/disarm by user",
-    "407": "Arm/disarm by remote",
+    "407": "Arm/disarm by keypad",
     "441": "Partial arm",
     "456": "Partial arm",
     "570": "Zone bypass",
@@ -61,6 +63,11 @@ _BURGLARY_RANGE = range(130, 140)
 
 _ARM_AWAY_CODES = {"400", "401", "403", "407", "408", "409"}
 _ARM_HOME_CODES = {"441", "456"}
+# Arm/disarm codes whose zone field holds a user number instead of a zone.
+# 400 is not one of them: there it is the remote control's zone.
+USER_CODES = {"401", "407", "441", "456"}
+# Those of them that a remote control sends too, then with the remote's zone.
+PARTIAL_ARM_CODES = _ARM_HOME_CODES
 
 
 @dataclass(frozen=True, slots=True)

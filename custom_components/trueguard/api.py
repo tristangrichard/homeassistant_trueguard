@@ -30,6 +30,7 @@ from .parser import (
     parse_panel_status,
     parse_report_list,
     parse_sensor_list,
+    second_area_mode,
     sensor_is_on,
     sensor_list_action,
 )
@@ -200,7 +201,10 @@ class TrueguardClient:
         return parse_sensor_list(text, self._version)
 
     async def async_get_data(self) -> dict[str, Any]:
-        """Read alarm state and sensors at the same time."""
+        """Read alarm state and sensors at the same time.
+
+        "states" has the alarm mode of each area in use, by area number.
+        """
         results = await asyncio.gather(
             self.async_get_panel(), self.async_get_sensors(), return_exceptions=True
         )
@@ -212,7 +216,10 @@ class TrueguardClient:
                     raise err
             raise errors[0]
         (state, panel), sensors = results
-        return {"state": state, "panel": panel, "sensors": sensors}
+        states = {1: state}
+        if (mode := second_area_mode(panel, sensors, self._version)) is not None:
+            states[2] = mode
+        return {"state": state, "states": states, "panel": panel, "sensors": sensors}
 
     async def async_get_reports(self, max_count: int = 20) -> list[dict[str, Any]]:
         """Return the newest rows of the panel's report list, newest first.
@@ -239,24 +246,24 @@ class TrueguardClient:
 
     # --- Commands -------------------------------------------------------------------
 
-    async def _async_send_mode(self, mode: int, label: str) -> None:
+    async def _async_send_mode(self, mode: int, label: str, area: int) -> None:
         text = await self._request(
-            "POST", "panelCondPost", {"area": "1", "mode": str(mode)}
+            "POST", "panelCondPost", {"area": str(area), "mode": str(mode)}
         )
         result = parse_command_result(text)
-        _LOGGER.info("Trueguard %s, result: %s", label, result)
+        _LOGGER.info("Trueguard %s in area %s, result: %s", label, area, result)
         if command_rejected(result):
             raise CommandRejectedError(
                 parse_command_message(text) or f"the panel answered with result {result}"
             )
 
-    async def async_arm_away(self) -> None:
+    async def async_arm_away(self, area: int = 1) -> None:
         """Arm the panel fully."""
-        await self._async_send_mode(ARM_AWAY_MODE[self._version], "arming away")
+        await self._async_send_mode(ARM_AWAY_MODE[self._version], "arming away", area)
 
-    async def async_arm_home(self) -> None:
+    async def async_arm_home(self, area: int = 1) -> None:
         """Arm the panel in home mode."""
-        await self._async_send_mode(ARM_HOME_MODE[self._version], "arming home")
+        await self._async_send_mode(ARM_HOME_MODE[self._version], "arming home", area)
 
     async def async_set_bypass(self, sensor_id: str, bypass: bool) -> None:
         """Bypass a zone, or end its bypass, like the panel's Bypass button."""
@@ -274,21 +281,21 @@ class TrueguardClient:
         """Whether night arming (partial arm 2) is known for this version."""
         return self._version in ARM_NIGHT_MODE
 
-    async def async_arm_night(self) -> None:
+    async def async_arm_night(self, area: int = 1) -> None:
         """Arm the panel in night mode (partial arm 2)."""
-        await self._async_send_mode(ARM_NIGHT_MODE[self._version], "arming night")
+        await self._async_send_mode(ARM_NIGHT_MODE[self._version], "arming night", area)
 
     @property
     def supports_arm_custom_bypass(self) -> bool:
         """Whether custom bypass arming (partial arm 3) is known for this version."""
         return self._version in ARM_CUSTOM_BYPASS_MODE
 
-    async def async_arm_custom_bypass(self) -> None:
+    async def async_arm_custom_bypass(self, area: int = 1) -> None:
         """Arm the panel in custom bypass mode (partial arm 3)."""
         await self._async_send_mode(
-            ARM_CUSTOM_BYPASS_MODE[self._version], "arming custom bypass"
+            ARM_CUSTOM_BYPASS_MODE[self._version], "arming custom bypass", area
         )
 
-    async def async_disarm(self) -> None:
+    async def async_disarm(self, area: int = 1) -> None:
         """Disarm the panel."""
-        await self._async_send_mode(DISARM_MODE[self._version], "disarming")
+        await self._async_send_mode(DISARM_MODE[self._version], "disarming", area)

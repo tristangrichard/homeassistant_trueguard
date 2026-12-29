@@ -243,6 +243,12 @@ def test_signal_level(value, expected):
         ("SMARTHOME", "Marche partielle", "HOME"),
         ("SMARTHOME", "Marche totale", "ARM"),
         ("SMARTHOME", "Noget nyt", "UNKNOWN"),
+        ("SMARTHOME", "Marche partielle 2", "NIGHT"),
+        ("SMARTHOME", "Marche partielle 3", "CUSTOM"),
+        ("SMARTHOME", "Home Arm 1", "HOME"),
+        ("SMARTHOME", "Home Arm 2", "NIGHT"),
+        ("SMARTHOME", "Home Arm 3", "CUSTOM"),
+        ("GATE-03", "Home Arm 2", "HOME"),
         ("GATE-03", "Home Arm 4", "HOME"),
     ],
 )
@@ -322,12 +328,22 @@ def test_report_list():
         "code": "131",
         "area": 1,
         "zone": 3,
+        "device_id": "",
         "message": "Indbrud (Perimeter)",
         "time": "2026-10-24 13:00:00",
         "status": "Fejlede",
     }
     assert rows[1]["qualifier"] == "3"  # "ok" is a restore
     assert (rows[3]["qualifier"], rows[3]["code"]) == ("", "099")
+
+
+@pytest.mark.parametrize(
+    ("area", "version", "mode"),
+    [(2, "SMARTHOME", "ARM"), (1, "SMARTHOME", None), (2, "GATE-03", None)],
+)
+def test_second_area_needs_a_device_in_it(area, version, mode):
+    panel = {"mode_a1": "Arrêt", "mode_a2": "Marche totale"}
+    assert P.second_area_mode(panel, {"RF:1": {"area": area}}, version) == mode
 
 
 def test_report_list_empty_and_broken():

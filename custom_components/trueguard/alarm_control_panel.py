@@ -1,7 +1,7 @@
 """Alarm control panel for Trueguard panels."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 
 from homeassistant.components.alarm_control_panel import (
@@ -34,6 +34,9 @@ _LOGGER = logging.getLogger(__name__)
 # A reported alarm shows as triggered at most this long without a restore,
 # arm, or disarm: the panel's siren time when it is known, else this.
 TRIGGERED_MAX = timedelta(hours=1)
+# A report can arrive a little before the polled mode follows; after this long,
+# a mode that does not match it was set by someone else.
+CHANGED_BY_MATCH = timedelta(seconds=30)
 
 ISSUE_TRACKER = "https://github.com/tristangrichard/homeassistant_trueguard/issues"
 
@@ -78,6 +81,17 @@ ICONS = {
 }
 
 
+def _same_arming(
+    first: AlarmControlPanelState | None, second: AlarmControlPanelState | None
+) -> bool:
+    """Whether two states are the same, counting every partial arm as one.
+
+    Partial-arm reports do not say which partial arm it is.
+    """
+    full = (AlarmControlPanelState.DISARMED, AlarmControlPanelState.ARMED_AWAY)
+    return first == second or not (first in full or second in full or None in (first, second))
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -86,19 +100,19 @@ async def async_setup_entry(
     """Set up the Trueguard alarm from a config entry."""
     entry_data = hass.data[DOMAIN][entry.entry_id]
     conf = entry_data["conf"]
-    async_add_entities(
-        [
-            TrueguardAlarm(
-                entry_data[DATA_COORDINATOR],
-                conf.get(CONF_NAME, DEFAULT_NAME),
-                unique_id=f"trueguard_{device_key(conf)}",
-            )
-        ]
-    )
+    coordinator = entry_data[DATA_COORDINATOR]
+    name = conf.get(CONF_NAME, DEFAULT_NAME)
+    unique_id = f"trueguard_{device_key(conf)}"
+    entities = [TrueguardAlarm(coordinator, name, unique_id)]
+    if 2 in coordinator.data["states"]:
+        entities.append(
+            TrueguardAlarm(coordinator, f"{name} area 2", f"{unique_id}_area_2", area=2)
+        )
+    async_add_entities(entities)
 
 
 class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
-    """The panel's alarm: polled mode, plus pushed alarm reports.
+    """The alarm of one area: polled mode, plus pushed alarm reports.
 
     A reported alarm is only known here, so it is restored after a restart.
     """
@@ -109,7 +123,10 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
         | AlarmControlPanelEntityFeature.ARM_AWAY
     )
 
-    def __init__(self, coordinator, name: str, unique_id: str):
+    def __init__(self, coordinator, name: str, unique_id: str, area: int = 1):
+        self._area = area
+        # Who armed or disarmed, for which state, and when that was reported.
+        self._changed: tuple[str, AlarmControlPanelState, datetime] | None = None
         if coordinator.client.supports_arm_night:
             self._attr_supported_features = (
                 self._attr_supported_features | AlarmControlPanelEntityFeature.ARM_NIGHT
@@ -176,7 +193,7 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
     def extra_state_attributes(self):
         """The panel's own mode text, and the newest reported alarm."""
         attributes = {"panel_mode": self._panel_mode()}
-        if seconds := self._data.get("siren_seconds"):
+        if seconds := self._siren_seconds():
             attributes["siren_time"] = seconds
         if self._last_alarm:
             attributes.update(self._last_alarm)
@@ -185,13 +202,30 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
     def _panel_mode(self) -> str | None:
         """The panel's mode text as it shows it, e.g. "Deltilkobling 2"."""
         panel = self._data.get("panel", {})
+        if self._area != 1:
+            return panel.get(f"mode_a{self._area}")
         return panel.get("mode_a1", panel.get("mode_st"))
+
+    def _siren_seconds(self) -> int | None:
+        """The area's siren time, if the panel told it."""
+        return self._data.get("siren_seconds", {}).get(self._area)
+
+    @property
+    def changed_by(self) -> str | None:
+        """Who armed or disarmed last, if the panel reported it."""
+        if self._changed is None or not self._changed_matches():
+            return None
+        return self._changed[0]
+
+    def _changed_matches(self) -> bool:
+        """Whether the area is still in the state changed_by was reported for."""
+        return _same_arming(self._changed[1], self._polled_state)
 
     # --- Polled state ----------------------------------------------------------------
 
     def _refresh(self) -> None:
         """Apply the alarm mode read from the panel."""
-        mode = str(self._data.get("state") or "").upper()
+        mode = str(self._data.get("states", {}).get(self._area) or "").upper()
         polled = STATES.get(mode)
         if polled is None:
             raw = self._panel_mode()
@@ -213,13 +247,21 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
                 # Armed or disarmed since the alarm: the alarm is over.
                 self._clear_triggered()
             self._polled_state = polled
+            if (
+                self._changed is not None
+                and not self._changed_matches()
+                and dt_util.utcnow() - self._changed[2] > CHANGED_BY_MATCH
+            ):
+                # Changed again without a report, so not by the same person.
+                self._changed = None
         self._update_state()
 
     def _value(self):
         return (
             self._attr_alarm_state,
             self._panel_mode(),
-            self._data.get("siren_seconds"),
+            self._siren_seconds(),
+            self.changed_by,
             tuple((self._last_alarm or {}).items()),
         )
 
@@ -245,6 +287,8 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
     def _async_handle_report(self, report, zone_name: str | None) -> None:
         """Apply a report pushed by the panel (runs on the event loop)."""
         action = action_for(report.qualifier, report.code, report.zone)
+        if not self._is_for_this_area(report, action.kind):
+            return
         if action.kind == "alarm":
             self._last_alarm = {
                 "alarm_cause": action.description,
@@ -270,13 +314,15 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
             ):
                 self._clear_triggered()
         elif action.kind in REPORT_STATES:
+            reported = REPORT_STATES[action.kind]
+            who = self.coordinator.changed_by(report)
+            self._changed = (who, reported, dt_util.utcnow()) if who else None
             if report.format == REPORT_LIST:
-                # The polled mode already shows arming and disarming, and
-                # the report list's wording for them has not been seen.
+                # The polled mode already shows arming and disarming.
+                self._write_if_changed()
                 return
             self._clear_triggered()
             self._passing_state = None
-            reported = REPORT_STATES[action.kind]
             if not (
                 reported == AlarmControlPanelState.ARMED_HOME
                 and self._polled_state
@@ -293,6 +339,22 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
         self._update_state()
         self._write_if_changed()
 
+    def _is_for_this_area(self, report, kind: str) -> bool:
+        """Whether this area's alarm should handle a report.
+
+        A report without an area, or for the whole panel (0), goes to area 1.
+        So does an alarm in an area without its own entity, so that it always
+        shows; arming such an area does not change area 1.
+        """
+        area = report.group or 1
+        if area == self._area:
+            return True
+        return (
+            self._area == 1
+            and kind in ("alarm", "restore")
+            and area not in self._data.get("states", {})
+        )
+
     def _clear_triggered(self) -> None:
         self._triggered = None
         self._cancel_expiry_timer()
@@ -304,7 +366,7 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
 
     def _triggered_max(self) -> timedelta:
         """How long a reported alarm shows as triggered at most."""
-        if seconds := self._data.get("siren_seconds"):
+        if seconds := self._siren_seconds():
             return timedelta(seconds=seconds)
         return TRIGGERED_MAX
 
@@ -328,11 +390,12 @@ class TrueguardAlarm(TrueguardEntity, AlarmControlPanelEntity, RestoreEntity):
     async def _async_send(self, command, label: str) -> None:
         """Send an arm/disarm command, then read the new state at once."""
         try:
-            await command()
+            await command(self._area)
         except TrueguardError as err:
             raise HomeAssistantError(
                 f"Trueguard panel did not accept the {label} command: {err}"
             ) from err
+        self._changed = None  # Home Assistant did it, not who did it last
         await self.coordinator.async_request_refresh()
 
     async def async_alarm_disarm(self, code: str | None = None) -> None:

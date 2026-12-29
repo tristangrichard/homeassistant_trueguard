@@ -36,12 +36,14 @@ _DC09 = re.compile(
     r"#?(?P<account>[0-9A-F]{3,16})?\[(?P<content>[^\]]*)\]",
     re.IGNORECASE,
 )
+# Its start in the received bytes: the length digits and the id.
+_DC09_HEADER = re.compile(rb'[0-9A-F]{4}"\*?(?:SIA-DCS|ADM-CID|NULL)"', re.IGNORECASE)
 # ADM-CID content: "#1234|1130 01 015" (qualifier+code, group, zone or user).
 _ADM_CID = re.compile(
     r"\|\s*(?P<q>[136])(?P<code>\d{3})\s+(?P<group>[0-9A-F]{2})\s+(?P<zone>[0-9A-F]{3})",
     re.IGNORECASE,
 )
-# SIA-DCS content: "#1234|Nri1/BA015" or "Nri1BA015" (event code + zone).
+# SIA-DCS content: "#1234|Nri1/BA015" or "Nri1BA015" (area, event code + zone).
 _SIA_DCS = re.compile(r"(?P<code>[A-Z]{2})(?P<zone>\d{1,4})?(?:[\^/|]|$)")
 # Raw Contact ID over IP: "[1234 18 1130 01 015 C]" with or without spaces.
 _RAW_CID = re.compile(
@@ -85,6 +87,8 @@ class PushReport:
     sia_code: str = ""
     sequence: str = ""
     raw: str = ""
+    # The panel's id of the reporting device; only known in the report list.
+    device_id: str = ""
 
     @property
     def cid(self) -> str:
@@ -125,26 +129,26 @@ def _split_dc09(raw: bytes) -> tuple[str, str] | None:
     Accepts the standard four hex CRC digits and the two raw CRC bytes Climax
     panels send, and checks the CRC and length against the message.
     """
-    quote = raw.find(b'"')
-    if quote < 4:
+    header = _DC09_HEADER.search(raw)
+    if header is None:
         return None
-    length = raw[quote - 4 : quote]
-    crc = raw[: quote - 4].lstrip(b"\n")
-    message = raw[quote:].rstrip(b"\r\n\x00 ")
-    if len(crc) == 4 and re.fullmatch(rb"[0-9A-Fa-f]{4}", crc):
-        crc_format, sent_crc = "hex", crc.decode().upper()
-    elif len(crc) == 2:
-        crc_format, sent_crc = "bin", crc.hex().upper()
+    length = raw[header.start() : header.start() + 4]
+    # The raw CRC bytes can have any value, also a line feed or a quote, so
+    # they are taken from their position and never stripped.
+    before = raw[: header.start()]
+    message = raw[header.start() + 4 :].rstrip(b"\r\n\x00 ")
+    crc = crc16(message)
+    if before[-2:] == bytes.fromhex(crc):
+        crc_format, sent_crc = "bin", crc
+    elif re.fullmatch(rb"[0-9A-Fa-f]{4}", before[-4:]):
+        crc_format, sent_crc = "hex", before[-4:].decode().upper()
     else:
-        return None
-    if sent_crc != crc16(message):
+        crc_format, sent_crc = "bin", before[-2:].hex().upper()
+    if sent_crc != crc:
         _LOGGER.warning("Trueguard report with a bad CRC: %r", raw[:200])
         return None
-    try:
-        if int(length, 16) != len(message):
-            _LOGGER.debug("Trueguard report length differs: %r", raw[:200])
-    except ValueError:
-        return None
+    if int(length, 16) != len(message):
+        _LOGGER.debug("Trueguard report length differs: %r", raw[:200])
     return crc_format, (length + message).decode("ascii", errors="replace")
 
 
@@ -189,6 +193,7 @@ def parse_frame(raw: bytes) -> PushReport | None:
             )
         if kind == "SIA-DCS":
             body = content.split("|", 1)[-1]
+            area = re.match(r"N?ri(\d+)", body)
             body = re.sub(r"^N(?:ri\d+)?/?", "", body)
             if sia := _SIA_DCS.search(body):
                 qualifier, code = SIA_TO_CID.get(sia.group("code"), ("", ""))
@@ -196,6 +201,7 @@ def parse_frame(raw: bytes) -> PushReport | None:
                     **base,
                     qualifier=qualifier,
                     code=code,
+                    group=_int(area.group(1)) if area else None,
                     zone=_int(sia.group("zone")),
                     sia_code=sia.group("code"),
                 )
@@ -211,6 +217,36 @@ def parse_frame(raw: bytes) -> PushReport | None:
             raw=text,
         )
     return None
+
+
+def take_frame(buffer: bytes) -> tuple[bytes | None, bytes]:
+    """Split the first complete frame off the received bytes.
+
+    TCP is a stream: one read can hold several frames, or part of one. Returns
+    (None, buffer) when more bytes are needed.
+    """
+    if (header := _DC09_HEADER.search(buffer)) is not None:
+        # The message is text and ends with CR; only the CRC before it is not.
+        end = buffer.find(b"\r", header.end())
+        if end >= 0:
+            return buffer[: end + 1], buffer[end + 1 :]
+        # Without the CR (yet), the length and CRC show whether it is complete.
+        start = header.start() + 4
+        end = start + int(buffer[header.start() : start], 16)
+        if len(buffer) >= end:
+            crc = crc16(buffer[start:end])
+            before = buffer[: header.start()]
+            if before[-2:] == bytes.fromhex(crc) or before[-4:].upper() == crc.encode():
+                return buffer[:end], buffer[end:]
+        return None, buffer
+    if b'"' in buffer:
+        return None, buffer
+    if buffer.lstrip(b"\r\n\x00 ").startswith(b"["):
+        end = buffer.find(b"]")
+        return (buffer[: end + 1], buffer[end + 1 :]) if end >= 0 else (None, buffer)
+    if _RAW_CID.search(buffer.decode("ascii", errors="replace")):
+        return buffer, b""
+    return None, buffer
 
 
 class ReportReceiver:
@@ -257,30 +293,49 @@ class ReportReceiver:
             _LOGGER.warning("Ignored a Trueguard report from unknown host %s", peer)
             writer.close()
             return
+        buffer = b""
         try:
-            while True:
-                raw = await asyncio.wait_for(reader.read(MAX_FRAME), READ_TIMEOUT)
-                if not raw:
+            keep_open = True
+            while keep_open:
+                data = await asyncio.wait_for(reader.read(MAX_FRAME), READ_TIMEOUT)
+                if not data:
                     break
-                report = parse_frame(raw)
-                if report is None:
-                    _LOGGER.warning("Unknown Trueguard report frame: %r", raw[:200])
-                    break
-                if self._account and report.account and report.account != self._account:
-                    _LOGGER.warning(
-                        "Ignored a Trueguard report for account %s", report.account
-                    )
-                    break
-                raw_frame = report.format == "CID"
-                writer.write(ACK if raw_frame else dc09_ack(report))
-                await writer.drain()
-                try:
-                    self._on_report(report)
-                except Exception:  # pylint: disable=broad-except
-                    _LOGGER.exception("Error handling a Trueguard report")
-                if raw_frame:
+                buffer += data
+                while True:
+                    raw, buffer = take_frame(buffer)
+                    if raw is None:
+                        break
+                    if not await self._async_handle_frame(raw, writer):
+                        # Still handle the other frames that came with it.
+                        keep_open = False
+                if len(buffer) > MAX_FRAME:
                     break
         except (TimeoutError, ConnectionError):
             pass
         finally:
+            if buffer.strip(b"\r\n\x00 "):
+                _LOGGER.warning("Unknown Trueguard report data: %r", buffer[:200])
             writer.close()
+
+    async def _async_handle_frame(
+        self, raw: bytes, writer: asyncio.StreamWriter
+    ) -> bool:
+        """Answer and pass on one frame; return False to close the connection."""
+        report = parse_frame(raw)
+        if report is None:
+            _LOGGER.warning("Unknown Trueguard report frame: %r", raw[:200])
+            return False
+        if self._account and report.account and report.account != self._account:
+            _LOGGER.warning("Ignored a Trueguard report for account %s", report.account)
+            return False
+        raw_frame = report.format == "CID"
+        try:
+            writer.write(ACK if raw_frame else dc09_ack(report))
+            await writer.drain()
+        finally:
+            # Also when the panel has already hung up.
+            try:
+                self._on_report(report)
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception("Error handling a Trueguard report")
+        return not raw_frame
