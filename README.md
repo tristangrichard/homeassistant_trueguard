@@ -128,12 +128,18 @@ report straight to Home Assistant.
    ip://1234@HOME-ASSISTANT-IP:52010/CID_SIA
    ```
 
-   where `1234` is the account number. Save, then press **Test**.
+   where `1234` is the account number. Then save.
 3. The panel only reports arming and disarming where that is turned on. For the
    keypad, tick **Til/frakoblings rapport** for the user under **Bruger kode**.
    For a remote, tick **Regel rapport** in the remote's own settings. Set
    **Hændelser** for the Home Assistant row to **Alle hændelser**. Other rows,
    such as a monitoring centre's, may then get these reports too.
+4. To test it, listen for `trueguard_report` in Home Assistant under
+   **Tools -> Events** (**Developer Tools** before 2026.8), then arm and disarm
+   from the keypad or a remote. An event with `format` `ADM-CID`, `SIA-DCS`, or
+   `CID` was pushed by the panel. `LIST` means it was read from the report list,
+   which can happen first even when push works, so try again if you only see
+   that. The panel's own **Test** button does not work on every panel.
 
 Never change a row that is already in use (for example the TrueConnect row or
 a monitoring centre): that would stop their alarms. `/SIA` and `/CID` also
