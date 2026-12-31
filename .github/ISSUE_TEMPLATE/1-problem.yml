@@ -1,0 +1,74 @@
+name: Problem
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Remove zone and user names, device IDs (`RF:...`, `ZB:...`), IP addresses, account numbers, and the dates and times of arming and alarms. Never post your password.
+  - type: dropdown
+    id: panel_version
+    attributes:
+      label: Panel version
+      description: The one you chose during setup.
+      options:
+        - SMARTHOME
+        - GATE-03
+        - GATE-02
+        - GATE-01
+        - WV-1716
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: panel
+    attributes:
+      label: Panel brand, model, and language
+      placeholder: Trueguard, model, Danish
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      placeholder: 2.11.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.0
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong?
+      description: What Home Assistant shows, what the panel shows, and how to make it happen.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Lines from `custom_components.trueguard`.
+      render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: "Settings -> Devices & Services -> Trueguard -> ⋮ -> Download diagnostics. The file hides your login, MAC address, and account number, but not zone names or device IDs, so check it before you attach it."
+  - type: textarea
+    id: answers
+    attributes:
+      label: The panel's own answers
+      description: Only if the setup fails or something is missing. See [how to get them](https://github.com/tristangrichard/homeassistant_trueguard#reporting-a-problem-or-a-new-panel).
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private details
+      options:
+        - label: I have removed private details from everything I posted here.
+          required: true

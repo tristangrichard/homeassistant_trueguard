@@ -1,0 +1,20 @@
+name: Feature idea
+description: Suggest something new or a change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+  - type: input
+    id: panel
+    attributes:
+      label: Panel brand, model, and panel version
+      description: If it depends on the panel.

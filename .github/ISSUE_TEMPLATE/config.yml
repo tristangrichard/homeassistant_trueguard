@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/tristangrichard/homeassistant_trueguard/security/advisories/new
+    about: Report it privately. Do not open a public issue.
+  - name: Setup and usage
+    url: https://github.com/tristangrichard/homeassistant_trueguard#readme
+    about: The README covers installation, settings, push reports, and supported panels.
