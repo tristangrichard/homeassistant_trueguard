@@ -1,6 +1,6 @@
 """Fixtures for tests on a real Home Assistant.
 
-Needs pytest-homeassistant-custom-component:
+Needs pytest-homeassistant:
 
     python -m pytest tests_ha
 """
