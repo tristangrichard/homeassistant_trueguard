@@ -1,0 +1,75 @@
+name: New panel or language
+description: Tell how a panel or language that is not listed works, or what it answers.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Remove zone and user names, device IDs (`RF:...`, `ZB:...`), IP addresses, account numbers, and the dates and times of arming and alarms. Never post your password.
+  - type: dropdown
+    id: panel_version
+    attributes:
+      label: Panel version
+      description: The one you chose during setup.
+      options:
+        - SMARTHOME
+        - GATE-03
+        - GATE-02
+        - GATE-01
+        - WV-1716
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: panel
+    attributes:
+      label: Panel brand, model, and language
+      placeholder: Trueguard, model, Danish
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      placeholder: 2.11.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.0
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works, and what does not?
+    validations:
+      required: true
+  - type: textarea
+    id: texts
+    attributes:
+      label: Exact texts from the panel
+      description: |
+        In the panel's language, as far as you have them. There is no need to set off an alarm for this.
+      value: |
+        Disarmed:
+        Fully armed:
+        Partial arm 1, 2, and 3:
+        Door open:
+        Door closed:
+        Motion detector while it sees motion:
+  - type: textarea
+    id: answers
+    attributes:
+      label: The panel's own answers
+      description: From `panelCondGet`, `deviceListGet` or `sensorListGet`, `panelFaultGet`, and the report list. See [how to get them](https://github.com/tristangrichard/homeassistant_trueguard#reporting-a-problem-or-a-new-panel).
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private details
+      options:
+        - label: I have removed private details from everything I posted here.
+          required: true
